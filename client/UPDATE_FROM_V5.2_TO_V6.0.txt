@@ -1,0 +1,25 @@
+UPDATE v5.2 -> v6.0 NETWORK COORDINATOR
+=======================================
+
+Use this UPDATE package separately on EACH scheduler PC.
+
+1. Close Truth Scheduler / ts_runner on the PC.
+2. Make a backup copy of the existing scheduler folder.
+3. Extract this update directly into that PC's existing v5.2 scheduler folder.
+4. Allow Windows to overwrite the program files.
+5. DO NOT delete or replace the PC's own:
+   - config.json
+   - schedule.json
+   - license.lic
+   - auto_retruth_history.json
+   - ai_comment_history.json
+   - engagement/follower history files
+6. Start the app. The existing v5.2 license remains valid because v6.0 uses the
+   same signing/public key.
+7. Open the new Network tab and configure the coordinator server URL + client
+   API key.
+8. Set role "publisher" only on The True Defender source PC. Set "traffic" on
+   Henry/Jessica/Harper/Jimm.
+9. Click Test / register this PC.
+
+Do not copy config.json or license.lic from one PC to another.

@@ -1,0 +1,16 @@
+Truth Social Scheduler v4.1
+===========================
+
+- Fixed "Who engages with me" appearing stuck on the same people.
+- Added Recent detected activity view and made it the default.
+- First v4.1 scan seeds a baseline without falsely marking old reactions as new.
+- Tracks newly detected likes/retruths between successful scans.
+- Keeps real timestamps for comments.
+- Preserves Current totals (legacy) view and legacy follow-up scoring behaviour.
+- Added configurable automatic engagement refresh interval in the UI.
+- Improved liker/retruther pagination using Link rel=next when available.
+- Preserves previous snapshots on transient per-post fetch errors.
+- Shows new likes/retruths/comments found in the latest scan.
+- Bounds reaction-event history to 50,000 entries per configured account.
+- Added 6 engagement regression tests.
+- Full included test suite: 49 tests passing.

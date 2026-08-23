@@ -1,0 +1,16 @@
+TRUTH SOCIAL SCHEDULER v4.2 - INSTALL / UPGRADE
+================================================
+
+1. Close the scheduler.
+2. Make a backup copy of your current scheduler folder.
+3. Extract this ZIP.
+4. Copy the program files into the existing scheduler folder and replace the old program files.
+5. KEEP your current config.json, schedule.json, tokens, and history/state JSON files.
+6. Start the scheduler.
+7. Open Engagement and configure "Automatically follow people who engage with me".
+8. Open Followers when you want to clean non-followers: Scan first, then explicitly unfollow.
+
+IMPORTANT
+---------
+Do not copy config.example.json over your real config.json.
+The v4.2 code disables the old automatic unfollow settings when your existing config loads.

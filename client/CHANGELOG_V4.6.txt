@@ -1,0 +1,49 @@
+Truth Social Scheduler v4.6 - AI Priority Auto Retruth
+======================================================
+
+NEW: AI PRIORITY ENGINE
+- Newly detected Auto Retruth stories can be scored 0-100 for editorial urgency.
+- Default priority model: gpt-5-nano through the existing OpenAI Responses API settings.
+- Structured JSON output is used for stable score/breaking/topic/confidence results.
+- Token usage is recorded locally in ai_priority_usage.json and shown in the Auto Retruth tab.
+
+NEW: DYNAMIC QUEUE RESHUFFLING
+- Pending Auto Retruth cycles that have NOT started yet can be reordered automatically.
+- High-priority new stories take earlier existing queue slots.
+- Lower-priority stories move to later available slots instead of being deleted.
+- Active cycles (count_done > 0) are never rescheduled by the AI engine.
+- Hard cutoffs are respected; if a move is unsafe, the existing slot is preserved.
+
+NEW: BREAKING-ASAP
+- A story at/above the configured breaking threshold can jump to ASAP.
+- Default threshold: 90/100.
+- Default ASAP delay: 1 minute (0 means the next scheduler pass).
+- The rest of the queue reuses its existing time slots rather than being compressed toward now.
+
+NEW: HARD PRIORITY RULES
+- Trump priority floor: enabled by default, minimum score 82.
+- Genuinely breaking politics floor: enabled by default, minimum score 92.
+- Breaking Trump stories receive a stronger hard floor.
+- Routine sports/soccer is capped at a low filler score unless it is genuinely breaking.
+
+SAFE FALLBACK
+- If the OpenAI API key is missing, the API is offline, or scoring fails, Auto Retruth keeps working.
+- Local deterministic keyword/category rules are used automatically.
+- AI never directly deletes tasks or publishes arbitrary content; Python owns all queue changes.
+
+CONTROLS ADDED TO AUTO RETRUTH TAB
+- AI ranking on/off
+- Reshuffle pending queue on/off
+- Breaking can jump ASAP on/off
+- Trump priority floor on/off + minimum score
+- Breaking politics floor on/off + minimum score
+- AI model
+- Breaking threshold
+- Maximum OpenAI evaluations per scan
+- ASAP delay
+- Queue reshuffle window
+- Running token usage counter
+
+COMPATIBILITY
+- v4.5 category filtering and Newest/Oldest source ordering are preserved.
+- Existing config.json, schedule.json and history files are preserved in this upgrade package.

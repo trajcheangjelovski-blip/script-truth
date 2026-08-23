@@ -1,0 +1,21 @@
+Truth Social Scheduler v6.1 - AI Daily Posts
+
+NEW
+- Added a dedicated "AI Daily Posts" desktop tab.
+- Automatically writes one original Truth Social post from today's thetruedefender.news RSS news at configurable daily time slots.
+- Configure daily start time, daily finish time, interval in minutes, optional active-from and active-until dates, target account, character limit, article-link inclusion, and optional story reuse.
+- Uses the existing OpenAI API key/model from AI settings.
+- Keeps independent ai_daily_posts_history.json per-account history so stories and generated wording are remembered.
+- Records successful AI Daily Posts in the v6 coordinator action history as action_type=ai_daily_post.
+- Headless ts_runner.pyw also runs the workflow.
+
+SCHEDULING SAFETY
+- Only articles published TODAY in the PC's local timezone are eligible.
+- Missed slots are never backfilled as a burst. While inside the daily window, only the latest due slot can run.
+- Nothing is posted after the configured daily finish time.
+- Every automatic slot is consumed once even when RSS/OpenAI/Truth fails, preventing retries every 15 seconds.
+- Dry Run can generate previews without publishing.
+- Optional story reuse is disabled by default and can be capped per story/day.
+
+COMPATIBILITY
+- Uses the existing v6.0 coordinator server and existing v5.2/v6 license system; no new coordinator or license-admin package is required.

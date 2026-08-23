@@ -1,0 +1,36 @@
+Truth Social Scheduler v4.7 - Critical Breaking AI Auto Retruth
+===============================================================
+
+NEW: CRITICAL / GLOBAL BREAKING HARD RULES
+- Detects major US terror attacks and gives them top priority.
+- Detects globally significant terror attacks with scale/impact signals.
+- Detects catastrophic natural disasters, aviation disasters and mass-casualty attacks.
+- Adds US vs global critical-event scoring floors.
+- Works as a deterministic fallback when OpenAI is unavailable, as long as AI Priority is enabled.
+
+NEW: CONFIDENCE SAFETY FOR TERROR REPORTS
+- Possible/suspected/unconfirmed terror motives are identified separately.
+- Suspected critical stories remain high priority but are blocked from forced emergency-ASAP insertion.
+- Ordinary political use of the word "attack" does not trigger terror classification.
+
+NEW: DISASTER SCALE DETECTION
+- Major casualty/evacuation/destruction wording.
+- Severe earthquake magnitude 6.5+.
+- Category 4/5 hurricane/cyclone/typhoon.
+- EF4/EF5 tornado.
+- Very large wildfire acreage.
+- Small/non-impact disaster stories are not automatically escalated.
+
+NEW: GUI + SCHEDULE LABELS
+- Critical terror/disaster hard-rules checkbox.
+- US critical minimum and Global critical minimum controls.
+- Schedule rows display CRITICAL event tags.
+
+QUEUE SAFETY PRESERVED
+- Critical stories can jump ASAP only when the existing Breaking ASAP setting permits it.
+- Lower-priority stories are never deleted by reshuffling.
+- Started cycles are never rescheduled.
+- Hard post-cycle cutoffs remain protected.
+
+TESTING
+- 75 automated tests pass, including new critical terror/disaster and suspected-report scenarios.

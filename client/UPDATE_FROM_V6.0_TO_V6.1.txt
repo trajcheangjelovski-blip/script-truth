@@ -1,0 +1,17 @@
+UPDATE v6.0 CLIENT -> v6.1 AI DAILY POSTS
+
+1. Close Truth Social Scheduler on the PC.
+2. Make a backup of the whole existing scheduler folder.
+3. Extract this update over the existing v6.0 CLIENT folder and allow Windows to replace program files.
+4. Keep your existing runtime files. Do NOT replace/delete:
+   - config.json
+   - schedule.json
+   - license.lic
+   - auto_retruth_history.json
+   - ai_comment_history.json
+   - engagement/follower/RSS state files
+5. Start Truth Social Scheduler.bat.
+6. A new "AI Daily Posts" tab will appear.
+7. Configure it in Dry Run first.
+
+The existing v6.0 Coordinator Server and private License Admin remain compatible and do not need to be replaced for this feature.

@@ -1,0 +1,30 @@
+Truth Scheduler v5.0 - Stable Ranked Slots
+==========================================
+
+Fixes the v4.9 queue-drift bug where a pending BREAKING/ASAP story was
+re-evaluated as "now + ASAP delay" on every scheduler tick. That could move a
+queue such as 20:03:53 -> 20:04:23 -> 20:05:23 forever and prevent the first
+retruthed story from ever becoming due.
+
+Changes:
+- ASAP is now a one-time promotion used only when a newly admitted urgent story
+  actually arrives from a source scan.
+- Routine process_due/preflight rebalances never re-apply ASAP.
+- Future assigned slots remain stable across ordinary scheduler checks.
+- ASAP can only pull a queue earlier; it can never postpone an already-earlier
+  legal slot.
+- If the strongest story becomes overdue, it stays due NOW and can execute in
+  the same scheduler pass instead of being pushed forward again.
+- After an actual retruth, later posts are rebuilt from the real execution time
+  to preserve the configured global anti-spam gap.
+- Ranking behavior from v4.9 remains: stronger stories keep earlier slots and a
+  full ranked queue drops/rejects the true lowest-ranked story.
+- The configured global Auto Retruth gap remains the minimum spacing between
+  Auto Retruth actions.
+
+Regression coverage:
+- Existing breaking story does not drift on 30-second routine ticks.
+- One-time ASAP promotion remains fixed afterward.
+- Overdue highest-ranked story executes instead of chasing the clock.
+- ASAP never pushes an earlier existing legal slot later.
+- Full suite: 92 tests passing.

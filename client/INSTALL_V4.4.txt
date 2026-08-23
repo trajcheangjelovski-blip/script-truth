@@ -1,0 +1,11 @@
+Truth Social Scheduler v4.4 - Upgrade
+=====================================
+
+1. Close the scheduler.
+2. Back up your current scheduler folder.
+3. Keep your existing config.json, schedule.json, tokens, and all history/state JSON files.
+4. Copy the v4.4 program files over the previous version.
+5. Start the scheduler and open Auto Retruth.
+6. The tab now shows a permanent "Last Auto Retruth scan" timestamp.
+
+Do not replace your real config.json with config.example.json.

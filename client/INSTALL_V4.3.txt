@@ -1,0 +1,24 @@
+TRUTH SOCIAL SCHEDULER v4.3 - INSTALL / UPGRADE
+===============================================
+
+1. Close the desktop scheduler and stop any running ts_runner.pyw process.
+2. Back up the entire existing scheduler folder.
+3. Copy the v4.3 program files over your existing program files.
+4. KEEP your existing live data files, especially:
+     config.json
+     schedule.json
+     auto_retruth_history.json
+     engagement_stats.json
+     engagement_recent_events.json
+     engager_followup_history.json
+     follower_manager_state.json
+     rss_autopost_history.json
+     rss_autopost_posts.json
+     ai_comment_history.json
+5. Start the scheduler.
+6. Open Auto Retruth.
+7. Set "Delay between newly detected posts" to the gap you want (for example 20).
+8. Save settings.
+
+Older config.json files are compatible. When the new value is absent, v4.3 adds
+a default bulk first-start spacing of 20 minutes.

@@ -1,0 +1,25 @@
+Truth Scheduler v5.1 - Traffic Rotation
+=======================================
+
+Built from v5.0 Stable Ranked Slots.
+
+Goal:
+- Keep the global anti-spam gap from v5.0.
+- Increase story variety and traffic opportunity without returning to v4.4-style
+  overlapping independent retruth cycles.
+
+Changes:
+- Added Traffic Rotation mode.
+- Same-story cooldown (default 60 minutes; breaking/critical default 30 minutes).
+- First-show bonus gives fresh/unseen stories a fair chance to receive a slot.
+- Repeat penalty lowers a story's effective rank after each boost.
+- Exposure cap retires normal stories after 5 boosts and breaking/critical stories
+  after 8 boosts instead of repeating the same top story indefinitely.
+- GUI controls added for rotation enable/cooldown/first-show bonus/repeat penalty/
+  max boosts per story.
+- GUI prevents Remove/un-retruth from being equal to or longer than the global gap
+  while Traffic Rotation is enabled, preventing visible overlap.
+- Recommended live profile: 10-minute global gap, 8-minute visible retruth window,
+  60-minute same-story cooldown.
+
+v5.0 stable-slot and one-time ASAP behavior are retained.

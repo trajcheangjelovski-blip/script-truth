@@ -1,0 +1,17 @@
+Truth Social Scheduler v4.2
+===========================
+
+- Separated engager FOLLOWING from follower cleanup.
+- Engagement workflow now follows eligible engagers only; no automatic unfollow from this workflow.
+- New configs default to 1 minimum reaction and optional follow-back messages OFF.
+- Upgrading an old config automatically forces engager auto-unfollow OFF.
+- Followers tab is now user-triggered/manual only.
+- Removed follower-manager background execution from desktop worker and headless runner.
+- Added "Unfollow ALL non-followers" action.
+- ALL action excludes Mutual and Unknown rows.
+- Optional verified-account protection for ALL action.
+- Optional excluded @handle list for ALL action.
+- Manual selected and ALL unfollows use the configured random delay.
+- A fresh scan is required before any manual unfollow action.
+- Added v4.2 separation/delay tests.
+- Full test suite: 51 tests passing.

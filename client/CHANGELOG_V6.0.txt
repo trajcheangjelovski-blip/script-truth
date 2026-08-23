@@ -1,0 +1,13 @@
+v6.0 Network Coordinator
+- Added central multi-PC shared memory and browser dashboard.
+- Added per-account observed settings + safe remote overrides.
+- Added story registration, reservations/assignments and cross-account limits.
+- Added server-planned cross-account spacing and same-account story memory.
+- Added local queue snapshots in the central dashboard.
+- Added central action history for posts/retruths/un-retruths/AI comments.
+- Added pre-fire coordinator authorization for network-managed recurring retruths.
+- Added fail-closed mode for central control.
+- Added per-account persona/comment-style profile.
+- Added global AI-comment similarity checking and regeneration.
+- Kept v5.1 Traffic Rotation and v5.2 signed device-bound licensing.
+- Added v6.0 Network tab to the desktop application.

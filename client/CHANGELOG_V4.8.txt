@@ -1,0 +1,65 @@
+Truth Social Scheduler v4.8 - Ranked Safe Auto Retruth
+======================================================
+
+MAIN FIX: global anti-spam timing
+---------------------------------
+- "GLOBAL minimum between Auto Retruths" now applies to EVERY automatic
+  retruth action for the target account, not only first starts discovered in
+  one scan.
+- Repeating story cycles can no longer converge into retruths every 1-5 minutes
+  after running for several hours.
+- Breaking/critical posts may take the NEXT LEGAL global slot but can never
+  bypass the configured global gap.
+- Per-story repeat time is now a minimum re-eligibility time. If another story
+  owns that global slot, the story is moved later.
+- Independent Auto Retruth jitter is disabled after AI rebalance so a 20-minute
+  global gap cannot accidentally become 19 minutes.
+
+FIXED-CAPACITY AI RANKED QUEUE
+------------------------------
+- New setting: Maximum active ranked stories (default 10).
+- Every new eligible source post is scored.
+- If the ranked pool has room, the new story is admitted.
+- If the pool is full, a new story enters only if it outranks the current
+  lowest-ranked active story.
+- The displaced lowest-ranked story stops future recurring retruths.
+- Any already-created paired un-retruth cleanup remains scheduled, so a story
+  that is currently boosted is still safely removed.
+- A weaker new story is rejected instead of being appended to a huge backlog.
+- On upgrade, an oversized v4.7 active pool is trimmed to the configured top N.
+
+RUNTIME SAFETY
+--------------
+- A final runtime guard stages multiple overdue Auto Retruth cycles onto the
+  global gap in priority order. Old overlapping v4.7 schedules are therefore
+  safe even before the next source scan.
+- The latest previous Auto Retruth time is recovered from old task state during
+  migration when the new global timestamp does not yet exist.
+- Queue changes from a scan are persisted even when the list length does not
+  change (important for pure reshuffles).
+
+SINGLE INSTANCE PROTECTION
+--------------------------
+- Only one scheduler process may use a scheduler folder at a time.
+- If the desktop app is open, ts_runner.pyw exits without doing work.
+- If a runner is already active, another runner exits.
+- This prevents duplicate scans/posts and concurrent schedule.json writes.
+- Stale instance locks are automatically recovered after a crash/reboot.
+
+LOAD SAFETY
+-----------
+- Included config uses max 10 AI priority evaluations per scan.
+- OpenAI priority timeout reduced from 60 seconds to 30 seconds.
+- Included config uses 20-minute global gap, max 10 active ranked stories, and
+  no independent Auto Retruth jitter.
+
+TESTS
+-----
+- 82 automated tests pass, including new v4.8 tests for:
+  * global 20-minute grid
+  * runtime backlog staging
+  * breaking story cannot violate the global gap
+  * stronger story replaces the lowest-ranked story
+  * weaker story is rejected when the pool is full
+  * dry-run does not mutate the live queue
+  * v4.7 oversized pool migration

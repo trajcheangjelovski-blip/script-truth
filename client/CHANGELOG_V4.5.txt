@@ -1,0 +1,10 @@
+Truth Social Scheduler v4.5
+===========================
+
+Auto Retruth improvements:
+- Added "Start scheduling from" selector: Newest source post first / Oldest source post first.
+- Newest-first is the default, so a newly imported bulk batch begins with the latest source/web post.
+- Added website category filtering. Leave blank for all categories, or enter one/more categories separated by commas.
+- Category detection first uses the website RSS feed when available, then falls back to article metadata/breadcrumbs.
+- Auto-retruth schedule rows now show the detected category and source-post preview/title when available.
+- Category-filtered posts are not permanently marked as seen, so changing the filter later can still schedule them if they remain inside the configured cycle window.

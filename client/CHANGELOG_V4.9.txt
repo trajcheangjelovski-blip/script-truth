@@ -1,0 +1,24 @@
+Truth Social Scheduler v4.9 - Rank-First Safe Queue
+
+Fixes the v4.8 issue where an older high-priority story (for example P82) could
+become DONE at its original cycle cutoff while a newer lower-priority story
+(for example P42) remained pending.
+
+Changes:
+- Rank-first queue semantics: among non-expired stories, higher score wins.
+- Normal cycle_hours remains the freshness window for admitting new source posts.
+- New ranked_story_max_age_hours (default 24h) is the absolute maximum age for an
+  admitted ranked story. This prevents stale stories from living forever while
+  allowing a P82 to survive beyond its shorter original cycle when it should beat P42.
+- A full queue replaces the true lowest-ranked story, not the oldest story.
+- v4.8 cutoff-completed stories can be safely revived on upgrade when still inside
+  the absolute ranked age, unless they were explicitly replaced/trimmed for low rank.
+- The entire pending Auto Retruth queue is rebuilt before due-task processing.
+  This prevents an overdue task from firing seconds before a future task; all tasks
+  are first aligned to the configured global gap (20 minutes by default).
+- Ranked-out and expired stories now have separate statuses instead of generic DONE.
+- GUI adds "Absolute ranked-story age" and clearer freshness/cutoff wording.
+- Existing anti-spam global gap, critical-event priority, Trump priority, and
+  single-instance protection remain intact.
+
+Regression suite: 88 tests passing.

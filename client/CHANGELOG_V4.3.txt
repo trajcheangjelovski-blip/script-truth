@@ -1,0 +1,12 @@
+Truth Social Scheduler v4.3
+
+- Added configurable bulk first-start spacing for Auto Retruth.
+- Default bulk spacing is 20 minutes.
+- Bulk source posts are assigned sequential first-retruth slots instead of the
+  same immediate start time.
+- Later source scans continue after already queued, not-yet-started bulk slots.
+- Natural later source-post start times are preserved; posts are never pulled
+  earlier just to fill a slot.
+- Hard-cutoff protection remains active: a post is skipped if staggering would
+  push its first retruth/removal outside its configured lifetime.
+- Added four bulk-spacing tests; complete suite now passes 55 tests.

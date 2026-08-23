@@ -1,0 +1,9 @@
+v5.2 - Licensed Traffic Rotation
+- Added mandatory Ed25519-signed license validation.
+- Added machine-bound Device ID derived from Windows MachineGuid.
+- Added activation-only startup flow when no valid license exists.
+- Headless runner now refuses to run without a valid license.
+- Runtime license re-check stops the scheduler if the license becomes invalid.
+- Added License menu and license status in the bottom status bar.
+- Added separate administrator license issuer package.
+- Added cryptography dependency.

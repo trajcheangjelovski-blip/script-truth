@@ -1,0 +1,9 @@
+Truth Social Scheduler v4.4 - Auto Retruth Last Scan Display
+============================================================
+
+- Added a dedicated persistent "Last Auto Retruth scan" line in the Auto Retruth tab.
+- The timestamp is read from the saved Auto Retruth last_run value in config.json.
+- The timestamp updates after both manual "Scan source now" scans and automatic/background scans.
+- Scan result messages no longer replace or hide the last-scan timestamp.
+- All v4.3 staggered bulk scheduling, hard cutoff, RSS, engagement, follower manager,
+  engager-following and manual-unfollow features are retained.
