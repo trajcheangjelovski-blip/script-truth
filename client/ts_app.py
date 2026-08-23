@@ -104,7 +104,7 @@ class App(tk.Tk):
             self.destroy()
             raise SystemExit(0)
         self.deiconify()
-        self.title("Social Scheduler v6.1 - AI Daily Posts + Network Coordinator")
+        self.title("Social Scheduler v6.2 - Central Control + AI Daily Posts")
         self.geometry("1180x760")
         self.minsize(1050, 680)
 
@@ -2038,15 +2038,22 @@ class App(tk.Tk):
         ttk.Combobox(box, textvariable=self.net_role_var, state="readonly", values=["traffic", "publisher"], width=16).grid(
             row=3, column=1, sticky="w", padx=6, pady=5)
 
+        ttk.Label(box, text="Coordinator account:").grid(row=4, column=0, sticky="e", padx=6, pady=5)
+        default_identity = str(net.get("account_name") or coordinator_client.resolve_account_name(self.cfg) or "")
+        self.net_account_var = tk.StringVar(value=default_identity)
+        account_names = [str(a.get("name")) for a in (self.cfg.get("accounts") or []) if isinstance(a, dict) and a.get("name")]
+        ttk.Combobox(box, textvariable=self.net_account_var, values=account_names, width=28).grid(
+            row=4, column=1, sticky="w", padx=6, pady=5)
+
         self.net_pull_var = tk.BooleanVar(value=bool(net.get("pull_server_overrides", True)))
         self.net_fail_closed_var = tk.BooleanVar(value=bool(net.get("fail_closed", True)))
         ttk.Checkbutton(box, text="Apply administrator overrides from server", variable=self.net_pull_var).grid(
-            row=4, column=0, columnspan=2, sticky="w", padx=8, pady=4)
+            row=6, column=0, columnspan=2, sticky="w", padx=8, pady=4)
         ttk.Checkbutton(box, text="Fail closed: do not fire network Auto Retruths if server cannot authorize", variable=self.net_fail_closed_var).grid(
             row=5, column=0, columnspan=2, sticky="w", padx=8, pady=4)
 
         btn = ttk.Frame(box)
-        btn.grid(row=6, column=0, columnspan=2, sticky="w", padx=8, pady=8)
+        btn.grid(row=7, column=0, columnspan=2, sticky="w", padx=8, pady=8)
         ttk.Button(btn, text="Save network settings", command=self.on_network_save).pack(side="left")
         ttk.Button(btn, text="Test / register this PC", command=self.on_network_test).pack(side="left", padx=7)
         ttk.Button(btn, text="Open server dashboard", command=self.on_network_open_dashboard).pack(side="left")
@@ -2056,7 +2063,7 @@ class App(tk.Tk):
                    + (f" | Error: {net.get('last_server_error')}" if net.get('last_server_error') else ""))
         )
         ttk.Label(box, textvariable=self.net_status_var, foreground="#555", wraplength=1000).grid(
-            row=7, column=0, columnspan=2, sticky="w", padx=8, pady=(2, 8))
+            row=8, column=0, columnspan=2, sticky="w", padx=8, pady=(2, 8))
         box.columnconfigure(1, weight=1)
 
         explain = ttk.LabelFrame(f, text="Central server remembers")
@@ -2081,12 +2088,17 @@ class App(tk.Tk):
             "server_url": self.net_url_var.get().strip().rstrip("/"),
             "api_key": self.net_key_var.get().strip(),
             "role": self.net_role_var.get().strip() or "traffic",
+            "account_name": self.net_account_var.get().strip(),
             "pull_server_overrides": bool(self.net_pull_var.get()),
             "fail_closed": bool(self.net_fail_closed_var.get()),
         })
         if net["enabled"] and (not net["server_url"] or not net["api_key"]):
             if show_message:
                 messagebox.showerror("Network settings", "Server URL and Client API key are required when Network Coordinator is enabled.")
+            return False
+        if net["enabled"] and not net.get("account_name"):
+            if show_message:
+                messagebox.showerror("Network settings", "Choose the Coordinator account for this PC.")
             return False
         save_config(self.cfg)
         self.net_status_var.set(f"Saved. Last server contact: {net.get('last_server_seen') or 'never'}")
@@ -2097,17 +2109,13 @@ class App(tk.Tk):
     def on_network_test(self):
         if not self.on_network_save(show_message=False):
             return
-        auto = ts_core.auto_retruth_settings(self.cfg)
-        account = str(auto.get("target_account") or "").strip()
+        account = coordinator_client.resolve_account_name(self.cfg)
         if not account:
-            messagebox.showerror("Network test", "Choose an Auto Retruth target account first. That account name is used as this PC's network identity.")
+            messagebox.showerror("Network test", "Choose the Coordinator account for this PC.")
             return
-        result = coordinator_client.heartbeat(self.cfg, account, auto, force=True)
-        if result.get("ok") and bool(coordinator_client.settings_with_defaults(self.cfg).get("pull_server_overrides", True)):
-            applied = coordinator_client.apply_remote_overrides(auto, result)
-            if applied:
-                save_config(self.cfg)
-                self._reload_auto_retruth_fields_from_cfg()
+        result = ts_core.network_heartbeat(self.cfg, self.queue, force=True)
+        if result.get("ok"):
+            self._reload_auto_retruth_fields_from_cfg()
         save_config(self.cfg)
         net = coordinator_client.settings_with_defaults(self.cfg)
         if result.get("ok"):
@@ -4345,6 +4353,10 @@ class App(tk.Tk):
             if not self._license_runtime_valid():
                 break
             try:
+                self._maybe_network_heartbeat()
+            except Exception as e:  # noqa: BLE001
+                log(f"network heartbeat error: {e}")
+            try:
                 self._process_due(manual=False)
             except Exception as e:  # noqa: BLE001
                 log(f"worker error: {e}")
@@ -4370,6 +4382,26 @@ class App(tk.Tk):
                 log(f"auto-retruth source error: {e}")
             self._stop.wait(CHECK_EVERY_SECONDS)
 
+    def _maybe_network_heartbeat(self):
+        """Keep this worker centrally manageable even when Auto Retruth is off."""
+        if not coordinator_client.is_enabled(self.cfg):
+            return
+        if not coordinator_client.heartbeat_due(self.cfg):
+            return
+        result = ts_core.network_heartbeat(self.cfg, self.queue, force=False)
+        self.after(0, self._update_status_line)
+        if result.get("ok"):
+            net = coordinator_client.settings_with_defaults(self.cfg)
+            if hasattr(self, "net_status_var"):
+                self.after(0, lambda: self.net_status_var.set(
+                    f"CONNECTED | Account {coordinator_client.resolve_account_name(self.cfg)} | "
+                    f"Server enabled={result.get('account_enabled', True)} | {net.get('last_server_seen')}"
+                ))
+        elif hasattr(self, "net_status_var"):
+            self.after(0, lambda: self.net_status_var.set(
+                f"FAILED: {result.get('error') or 'Unknown coordinator error'}"
+            ))
+
     def _maybe_auto_engagement(self):
         """Once a day, refresh engagement in the background (read-only)."""
         if not ts_core.engagement_auto_due(self.cfg):
@@ -4392,6 +4424,8 @@ class App(tk.Tk):
 
     def _maybe_engager_followup(self):
         """Run the opt-in follow/follow-back workflow at its configured interval."""
+        if not coordinator_client.worker_allowed(self.cfg):
+            return
         if not ts_core.engagement_followup_due(self.cfg):
             return
         if not self._followup_lock.acquire(blocking=False):
@@ -4419,6 +4453,8 @@ class App(tk.Tk):
         default; the first enabled run only seeds (posts nothing). Enable it in
         config.json under "rss_autopost".
         """
+        if not coordinator_client.worker_allowed(self.cfg):
+            return
         if not ts_core.rss_autopost_due(self.cfg):
             return
         lock = getattr(self, "_rss_lock", None)
@@ -4439,6 +4475,8 @@ class App(tk.Tk):
 
     def _maybe_ai_daily_posts(self):
         """Generate/publish one website-news AI post when the daily clock is due."""
+        if not coordinator_client.worker_allowed(self.cfg):
+            return
         if not ts_core.ai_daily_posts_due(self.cfg):
             return
         if not self._ai_daily_lock.acquire(blocking=False):
@@ -4460,6 +4498,8 @@ class App(tk.Tk):
 
     def _maybe_auto_retruth(self):
         """Discover new source-account posts and safely rebuild the ranked queue."""
+        if not coordinator_client.worker_allowed(self.cfg):
+            return
         if not ts_core.auto_retruth_due(self.cfg):
             return
         if not self._auto_retruth_lock.acquire(blocking=False):

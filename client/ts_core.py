@@ -522,6 +522,62 @@ def run_engagement_followup_if_due(cfg: dict, force: bool = False, progress=None
 
 
 # --------------------------------------------------------------------------- #
+# v6.2 Network Coordinator: independent heartbeat + central module controls
+# --------------------------------------------------------------------------- #
+def network_heartbeat(cfg: dict, queue: list | None = None, force: bool = False) -> dict:
+    """Report this worker to the coordinator and apply safe remote controls.
+
+    Unlike v6.1, the heartbeat is independent of Auto Retruth, so a client can
+    remain centrally manageable even when Auto Retruth is disabled.
+    """
+    import coordinator_client
+
+    if not coordinator_client.is_enabled(cfg):
+        return {"ok": False, "disabled": True}
+    account_name = coordinator_client.resolve_account_name(cfg)
+    if not account_name:
+        return {"ok": False, "error": "Choose a Coordinator account in the Network tab."}
+
+    queue_snapshot = []
+    for item in (queue or []):
+        if not isinstance(item, dict) or item.get("status") != "pending":
+            continue
+        if str(item.get("account") or "") != account_name:
+            continue
+        queue_snapshot.append({
+            "id": item.get("id"),
+            "type": item.get("type"),
+            "at": item.get("at"),
+            "story_id": item.get("auto_source_status_id") or item.get("status_id"),
+            "title": item.get("auto_source_title"),
+            "priority_score": item.get("ai_priority_score"),
+            "network_assignment_id": item.get("network_assignment_id"),
+        })
+
+    observed_modules = {
+        "ai_daily_posts": dict(ai_daily_posts_settings(cfg)),
+        "rss_autopost": dict(rss_autopost_settings(cfg)),
+    }
+    result = coordinator_client.heartbeat(
+        cfg,
+        account_name,
+        auto_retruth_settings(cfg),
+        observed_modules=observed_modules,
+        queue_snapshot=queue_snapshot,
+        force=force,
+    )
+    if result.get("ok") and bool(coordinator_client.settings_with_defaults(cfg).get("pull_server_overrides", True)):
+        auto_applied = coordinator_client.apply_remote_overrides(auto_retruth_settings(cfg), result)
+        module_applied = coordinator_client.apply_module_overrides(cfg, result)
+        if auto_applied or module_applied:
+            save_config(cfg)
+    else:
+        # heartbeat() updates last error/server state inside cfg even on failure.
+        save_config(cfg)
+    return result
+
+
+# --------------------------------------------------------------------------- #
 # RSS auto-post: publish new website articles to Truth Social
 # --------------------------------------------------------------------------- #
 def rss_autopost_settings(cfg: dict) -> dict:
@@ -1426,6 +1482,14 @@ def process_due(cfg: dict, queue: list) -> bool:
     """Publish due, pending items. Returns True if anything changed."""
     if not has_any_account(cfg):
         return False
+    coord_worker_paused = False
+    try:
+        import coordinator_client as _coord
+        coord_worker_paused = bool(_coord.is_enabled(cfg) and not _coord.worker_allowed(cfg))
+        if coord_worker_paused:
+            log("Network coordinator: worker paused; new due actions will not fire (cleanup unretruths are still allowed).")
+    except Exception as coord_error:  # noqa: BLE001
+        log(f"Network coordinator worker-state check error: {coord_error}")
     now = datetime.now()
     migrated = _migrate_auto_retruth_rank_fields(cfg, queue)
     changed = migrated
@@ -1460,6 +1524,8 @@ def process_due(cfg: dict, queue: list) -> bool:
         except (ValueError, KeyError):
             continue
         if due > now:
+            continue
+        if coord_worker_paused and item.get("type") != "unretruth":
             continue
 
         acct = get_account(cfg, item.get("account"))

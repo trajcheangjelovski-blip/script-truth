@@ -6,7 +6,11 @@ import coordinator_client
 
 
 def _load_server():
-    path = Path(__file__).parent / "server" / "coordinator_server.py"
+    candidates = [
+        Path(__file__).resolve().parents[1] / "coordinator" / "coordinator_server.py",
+        Path(__file__).parent / "server" / "coordinator_server.py",
+    ]
+    path = next((p for p in candidates if p.exists()), candidates[0])
     spec = importlib.util.spec_from_file_location("coord_server_test", path)
     mod = importlib.util.module_from_spec(spec)
     assert spec.loader

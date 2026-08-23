@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Truth Scheduler v6.1 Network Coordinator server.
+"""Truth Scheduler v6.2 Central Control Coordinator server.
 
 Runs on one private server and gives multiple scheduler clients shared memory.
 The server stores per-account settings, story assignments, planned actions and
@@ -40,6 +40,7 @@ DB_PATH = BASE_DIR / "coordinator.db"
 PUBLIC_KEY_PATH = BASE_DIR / "license_public_key.pem"
 PRODUCT_ID = "truth_scheduler"
 TOKEN_PREFIX = "TSL1"
+SERVER_VERSION = "6.2"
 
 DEFAULT_POLICY = {
     "high_score_threshold": 85,
@@ -148,6 +149,8 @@ def init_db() -> None:
                 last_seen TEXT,
                 observed_settings_json TEXT NOT NULL DEFAULT '{}',
                 override_settings_json TEXT NOT NULL DEFAULT '{}',
+                observed_modules_json TEXT NOT NULL DEFAULT '{}',
+                override_modules_json TEXT NOT NULL DEFAULT '{}',
                 profile_json TEXT NOT NULL DEFAULT '{}',
                 queue_snapshot_json TEXT NOT NULL DEFAULT '[]',
                 last_error TEXT NOT NULL DEFAULT ''
@@ -208,6 +211,10 @@ def init_db() -> None:
             con.execute("ALTER TABLE accounts ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
         if "queue_snapshot_json" not in cols:
             con.execute("ALTER TABLE accounts ADD COLUMN queue_snapshot_json TEXT NOT NULL DEFAULT '[]'")
+        if "observed_modules_json" not in cols:
+            con.execute("ALTER TABLE accounts ADD COLUMN observed_modules_json TEXT NOT NULL DEFAULT '{}'")
+        if "override_modules_json" not in cols:
+            con.execute("ALTER TABLE accounts ADD COLUMN override_modules_json TEXT NOT NULL DEFAULT '{}'")
 
 
 def b64decode(text: str) -> bytes:
@@ -484,7 +491,7 @@ def safe_int(value: Any, default: int, lo: int, hi: int) -> int:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "TruthSchedulerCoordinator/6.1"
+    server_version = "TruthSchedulerCoordinator/6.2"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         print(f"[{iso()}] {self.client_address[0]} - {fmt % args}")
@@ -552,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if path == "/api/v1/health":
-            self.send_json({"ok": True, "version": "6.1", "time": iso()})
+            self.send_json({"ok": True, "version": SERVER_VERSION, "time": iso()})
             return
         if path == "/":
             if not self.admin_auth():
@@ -611,6 +618,7 @@ class Handler(BaseHTTPRequestHandler):
         if not name:
             raise ValueError("account_name is required")
         observed = data.get("observed_auto_settings") or {}
+        observed_modules = data.get("observed_modules") if isinstance(data.get("observed_modules"), dict) else {}
         queue_snapshot = data.get("queue_snapshot") if isinstance(data.get("queue_snapshot"), list) else []
         incoming_device = str(data.get("device_id") or self.headers.get("X-Device-ID") or "").strip()
         with DB_LOCK, db() as con:
@@ -630,14 +638,20 @@ class Handler(BaseHTTPRequestHandler):
                 version=str(data.get("version") or ""),
             )
             con.execute(
-                "UPDATE accounts SET observed_settings_json=?, queue_snapshot_json=?, last_error='' WHERE account_name=?",
-                (json.dumps(observed, ensure_ascii=False), json.dumps(queue_snapshot[:200], ensure_ascii=False), name),
+                "UPDATE accounts SET observed_settings_json=?, observed_modules_json=?, queue_snapshot_json=?, last_error='' WHERE account_name=?",
+                (
+                    json.dumps(observed, ensure_ascii=False),
+                    json.dumps(observed_modules, ensure_ascii=False),
+                    json.dumps(queue_snapshot[:200], ensure_ascii=False),
+                    name,
+                ),
             )
             row = con.execute("SELECT * FROM accounts WHERE account_name=?", (name,)).fetchone()
             self.send_json({
                 "ok": True,
                 "account_enabled": bool(row["enabled"]),
                 "overrides": json_load(row["override_settings_json"], {}),
+                "module_overrides": json_load(row["override_modules_json"], {}),
                 "effective_settings": account_effective_settings(row),
                 "profile": json_load(row["profile_json"], {}),
                 "server_time": iso(),
@@ -826,6 +840,8 @@ class Handler(BaseHTTPRequestHandler):
                     "role": row["role"],
                     "last_seen": row["last_seen"],
                     "effective_settings": account_effective_settings(row),
+                    "observed_modules": json_load(row["observed_modules_json"], {}),
+                    "module_overrides": json_load(row["override_modules_json"], {}),
                     "profile": json_load(row["profile_json"], {}),
                     "queue_snapshot": json_load(row["queue_snapshot_json"], []),
                 },
@@ -846,14 +862,33 @@ class Handler(BaseHTTPRequestHandler):
             allowed_keys = {
                 "enabled": bool,
                 "dry_run": bool,
+                "check_interval_minutes": int,
+                "max_new_per_run": int,
+                "first_retruth_delay_minutes": int,
                 "bulk_start_spacing_minutes": int,
-                "remove_after_minutes": int,
-                "repeat_every_minutes": int,
-                "rotation_story_cooldown_minutes": int,
-                "rotation_max_boosts_per_story": int,
                 "max_ranked_queue_posts": int,
+                "ranked_story_max_age_hours": int,
+                "repeat_every_minutes": int,
+                "remove_after_minutes": int,
+                "jitter_seconds": int,
+                "cycle_hours": int,
                 "traffic_rotation_enabled": bool,
+                "rotation_story_cooldown_minutes": int,
+                "rotation_breaking_cooldown_minutes": int,
+                "rotation_first_show_bonus": int,
+                "rotation_repeat_penalty": int,
+                "rotation_max_boosts_per_story": int,
+                "rotation_max_breaking_boosts": int,
                 "ai_priority_enabled": bool,
+                "ai_auto_reshuffle": bool,
+                "ai_breaking_asap": bool,
+                "ai_breaking_threshold": int,
+                "ai_queue_window_hours": int,
+                "ai_max_calls_per_scan": int,
+                "priority_trump": bool,
+                "trump_min_score": int,
+                "priority_breaking_politics": bool,
+                "politics_breaking_min_score": int,
             }
             overrides: dict[str, Any] = {}
             for key, typ in allowed_keys.items():
@@ -867,6 +902,38 @@ class Handler(BaseHTTPRequestHandler):
                         overrides[key] = int(raw)
                     except Exception:
                         continue
+            module_specs: dict[str, dict[str, type]] = {
+                "ai_daily_posts": {
+                    "enabled": bool, "dry_run": bool, "daily_start": str, "daily_end": str,
+                    "interval_minutes": int, "active_from": str, "active_until": str,
+                    "max_chars": int, "include_link": bool, "reuse_articles_if_needed": bool,
+                    "max_uses_per_article_per_day": int,
+                },
+                "rss_autopost": {
+                    "enabled": bool, "dry_run": bool, "check_interval_minutes": int,
+                    "max_posts_per_run": int, "skip_older_than_hours": int,
+                    "post_delay_min_seconds": int, "post_delay_max_seconds": int,
+                    "include_image": bool, "max_chars": int,
+                },
+            }
+            module_overrides: dict[str, dict[str, Any]] = {}
+            for module, specs in module_specs.items():
+                for key, typ in specs.items():
+                    raw = form.get(f"mod_{module}_{key}")
+                    if raw is None or str(raw).strip() == "":
+                        continue
+                    raw_s = str(raw).strip()
+                    if typ is bool:
+                        value: Any = raw_s.lower() in {"1", "true", "yes", "on"}
+                    elif typ is int:
+                        try:
+                            value = int(raw_s)
+                        except Exception:
+                            continue
+                    else:
+                        value = raw_s[:500]
+                    module_overrides.setdefault(module, {})[key] = value
+
             profile = {
                 "persona": str(form.get("persona") or "").strip()[:1000],
                 "comment_style": str(form.get("comment_style") or "").strip()[:1000],
@@ -875,8 +942,15 @@ class Handler(BaseHTTPRequestHandler):
             }
             with DB_LOCK, db() as con:
                 con.execute(
-                    "UPDATE accounts SET enabled=?, role=?, override_settings_json=?, profile_json=? WHERE account_name=?",
-                    (enabled, role, json.dumps(overrides, ensure_ascii=False), json.dumps(profile, ensure_ascii=False), name),
+                    "UPDATE accounts SET enabled=?, role=?, override_settings_json=?, override_modules_json=?, profile_json=? WHERE account_name=?",
+                    (
+                        enabled,
+                        role,
+                        json.dumps(overrides, ensure_ascii=False),
+                        json.dumps(module_overrides, ensure_ascii=False),
+                        json.dumps(profile, ensure_ascii=False),
+                        name,
+                    ),
                 )
             self.redirect_home()
             return
@@ -963,6 +1037,8 @@ class Handler(BaseHTTPRequestHandler):
             online = bool(last_seen and now - last_seen <= online_after)
             observed = json_load(row["observed_settings_json"], {})
             overrides = json_load(row["override_settings_json"], {})
+            observed_modules = json_load(row["observed_modules_json"], {})
+            module_overrides = json_load(row["override_modules_json"], {})
             profile = json_load(row["profile_json"], {})
             local_queue = json_load(row["queue_snapshot_json"], [])
             effective = account_effective_settings(row)
@@ -976,6 +1052,12 @@ class Handler(BaseHTTPRequestHandler):
             def val(key: str) -> str:
                 return esc(overrides.get(key, ""))
 
+            def modval(module: str, key: str) -> str:
+                block = module_overrides.get(module) if isinstance(module_overrides, dict) else {}
+                return esc((block or {}).get(key, ""))
+
+            ai_obs = observed_modules.get("ai_daily_posts", {}) if isinstance(observed_modules, dict) else {}
+            rss_obs = observed_modules.get("rss_autopost", {}) if isinstance(observed_modules, dict) else {}
             checked = "checked" if int(row["enabled"] or 0) else ""
             cards.append(f"""
             <section class='card'>
@@ -983,23 +1065,67 @@ class Handler(BaseHTTPRequestHandler):
               <p><b>Role:</b> {esc(row['role'])} &nbsp; <b>Device:</b> {esc(row['device_id'])} &nbsp; <b>Version:</b> {esc(row['version'])}
               <form class='inline' method='post' action='/admin/account/reset-device'><input type='hidden' name='account_name' value='{esc(row['account_name'])}'><button>Reset device binding</button></form></p>
               <p><b>License:</b> {esc(row['license_customer'])} / {esc(row['license_id'])} &nbsp; <b>Last seen:</b> {esc(row['last_seen'])}</p>
-              <p><b>Observed:</b> enabled={esc(observed.get('enabled'))}, gap={esc(observed.get('bulk_start_spacing_minutes'))}m, remove={esc(observed.get('remove_after_minutes'))}m, rotation={esc(observed.get('traffic_rotation_enabled'))}, max/story={esc(observed.get('rotation_max_boosts_per_story'))}</p>
-              <p><b>Effective:</b> gap={esc(effective.get('bulk_start_spacing_minutes'))}m, remove={esc(effective.get('remove_after_minutes'))}m, cooldown={esc(effective.get('rotation_story_cooldown_minutes'))}m, ranked={esc(effective.get('max_ranked_queue_posts'))}</p>
-              <details><summary>Control this account</summary>
+              <p><b>Auto Retruth local:</b> enabled={esc(observed.get('enabled'))}, gap={esc(observed.get('bulk_start_spacing_minutes'))}m, remove={esc(observed.get('remove_after_minutes'))}m, rotation={esc(observed.get('traffic_rotation_enabled'))}, max/story={esc(observed.get('rotation_max_boosts_per_story'))}</p>
+              <p><b>Auto Retruth effective:</b> gap={esc(effective.get('bulk_start_spacing_minutes'))}m, remove={esc(effective.get('remove_after_minutes'))}m, cooldown={esc(effective.get('rotation_story_cooldown_minutes'))}m, ranked={esc(effective.get('max_ranked_queue_posts'))}</p>
+              <p><b>AI Daily local:</b> enabled={esc(ai_obs.get('enabled'))}, window={esc(ai_obs.get('daily_start'))}-{esc(ai_obs.get('daily_end'))}, every={esc(ai_obs.get('interval_minutes'))}m, dry={esc(ai_obs.get('dry_run'))}</p>
+              <p><b>RSS local:</b> enabled={esc(rss_obs.get('enabled'))}, every={esc(rss_obs.get('check_interval_minutes'))}m, dry={esc(rss_obs.get('dry_run'))}</p>
+              <details open><summary>Central controls for this worker</summary>
                 <form method='post' action='/admin/account/update' class='gridform'>
                   <input type='hidden' name='account_name' value='{esc(row['account_name'])}'>
-                  <label>Coordinator enabled <input type='checkbox' name='enabled' value='1' {checked}></label>
+                  <label>Worker enabled / pause all <input type='checkbox' name='enabled' value='1' {checked}></label>
                   <label>Role <select name='role'><option {'selected' if row['role']=='traffic' else ''}>traffic</option><option {'selected' if row['role']=='publisher' else ''}>publisher</option></select></label>
-                  <label>Auto Retruth enabled override <input name='ov_enabled' value='{val('enabled')}' placeholder='blank = local'></label>
-                  <label>Dry run override <input name='ov_dry_run' value='{val('dry_run')}' placeholder='blank = local'></label>
-                  <label>Global gap min <input name='ov_bulk_start_spacing_minutes' value='{val('bulk_start_spacing_minutes')}' placeholder='blank = local'></label>
+                  <div class='sectiontitle'>Auto Retruth</div><div></div>
+                  <label>Auto Retruth enabled <input name='ov_enabled' value='{val('enabled')}' placeholder='blank = local; true/false'></label>
+                  <label>Dry run <input name='ov_dry_run' value='{val('dry_run')}' placeholder='true/false'></label>
+                  <label>Scan every min <input name='ov_check_interval_minutes' value='{val('check_interval_minutes')}' placeholder='5'></label>
+                  <label>Max new per scan <input name='ov_max_new_per_run' value='{val('max_new_per_run')}' placeholder='10'></label>
+                  <label>First retruth delay min <input name='ov_first_retruth_delay_minutes' value='{val('first_retruth_delay_minutes')}' placeholder='10'></label>
+                  <label>Global gap min <input name='ov_bulk_start_spacing_minutes' value='{val('bulk_start_spacing_minutes')}' placeholder='20'></label>
                   <label>Remove after min <input name='ov_remove_after_minutes' value='{val('remove_after_minutes')}' placeholder='blank = local'></label>
                   <label>Repeat min <input name='ov_repeat_every_minutes' value='{val('repeat_every_minutes')}' placeholder='blank = local'></label>
                   <label>Story cooldown min <input name='ov_rotation_story_cooldown_minutes' value='{val('rotation_story_cooldown_minutes')}' placeholder='blank = local'></label>
                   <label>Max boosts/story <input name='ov_rotation_max_boosts_per_story' value='{val('rotation_max_boosts_per_story')}' placeholder='blank = local'></label>
-                  <label>Ranked pool <input name='ov_max_ranked_queue_posts' value='{val('max_ranked_queue_posts')}' placeholder='blank = local'></label>
-                  <label>Traffic rotation override <input name='ov_traffic_rotation_enabled' value='{val('traffic_rotation_enabled')}' placeholder='true/false'></label>
-                  <label>AI priority override <input name='ov_ai_priority_enabled' value='{val('ai_priority_enabled')}' placeholder='true/false'></label>
+                  <label>Ranked pool <input name='ov_max_ranked_queue_posts' value='{val('max_ranked_queue_posts')}' placeholder='10'></label>
+                  <label>Max story age hours <input name='ov_ranked_story_max_age_hours' value='{val('ranked_story_max_age_hours')}' placeholder='24'></label>
+                  <label>Jitter seconds <input name='ov_jitter_seconds' value='{val('jitter_seconds')}' placeholder='30'></label>
+                  <label>Cycle hours <input name='ov_cycle_hours' value='{val('cycle_hours')}' placeholder='10'></label>
+                  <label>Traffic rotation <input name='ov_traffic_rotation_enabled' value='{val('traffic_rotation_enabled')}' placeholder='true/false'></label>
+                  <label>Breaking cooldown min <input name='ov_rotation_breaking_cooldown_minutes' value='{val('rotation_breaking_cooldown_minutes')}' placeholder='30'></label>
+                  <label>First-show bonus <input name='ov_rotation_first_show_bonus' value='{val('rotation_first_show_bonus')}' placeholder='16'></label>
+                  <label>Repeat penalty <input name='ov_rotation_repeat_penalty' value='{val('rotation_repeat_penalty')}' placeholder='4'></label>
+                  <label>Max breaking boosts <input name='ov_rotation_max_breaking_boosts' value='{val('rotation_max_breaking_boosts')}' placeholder='8'></label>
+                  <div class='sectiontitle'>Auto Retruth AI ranking</div><div></div>
+                  <label>AI priority <input name='ov_ai_priority_enabled' value='{val('ai_priority_enabled')}' placeholder='true/false'></label>
+                  <label>Auto reshuffle <input name='ov_ai_auto_reshuffle' value='{val('ai_auto_reshuffle')}' placeholder='true/false'></label>
+                  <label>Breaking ASAP <input name='ov_ai_breaking_asap' value='{val('ai_breaking_asap')}' placeholder='true/false'></label>
+                  <label>Breaking threshold <input name='ov_ai_breaking_threshold' value='{val('ai_breaking_threshold')}' placeholder='90'></label>
+                  <label>Queue window hours <input name='ov_ai_queue_window_hours' value='{val('ai_queue_window_hours')}' placeholder='12'></label>
+                  <label>AI calls/scan <input name='ov_ai_max_calls_per_scan' value='{val('ai_max_calls_per_scan')}' placeholder='20'></label>
+                  <label>Priority Trump <input name='ov_priority_trump' value='{val('priority_trump')}' placeholder='true/false'></label>
+                  <label>Trump min score <input name='ov_trump_min_score' value='{val('trump_min_score')}' placeholder='82'></label>
+                  <label>Priority breaking politics <input name='ov_priority_breaking_politics' value='{val('priority_breaking_politics')}' placeholder='true/false'></label>
+                  <label>Politics breaking min score <input name='ov_politics_breaking_min_score' value='{val('politics_breaking_min_score')}' placeholder='92'></label>
+                  <div class='sectiontitle'>AI Daily Posts</div><div></div>
+                  <label>AI Daily enabled <input name='mod_ai_daily_posts_enabled' value='{modval('ai_daily_posts','enabled')}' placeholder='blank = local; true/false'></label>
+                  <label>AI Daily dry run <input name='mod_ai_daily_posts_dry_run' value='{modval('ai_daily_posts','dry_run')}' placeholder='true/false'></label>
+                  <label>Daily start <input name='mod_ai_daily_posts_daily_start' value='{modval('ai_daily_posts','daily_start')}' placeholder='08:00'></label>
+                  <label>Daily finish <input name='mod_ai_daily_posts_daily_end' value='{modval('ai_daily_posts','daily_end')}' placeholder='22:00'></label>
+                  <label>Interval minutes <input name='mod_ai_daily_posts_interval_minutes' value='{modval('ai_daily_posts','interval_minutes')}' placeholder='60'></label>
+                  <label>Max characters <input name='mod_ai_daily_posts_max_chars' value='{modval('ai_daily_posts','max_chars')}' placeholder='420'></label>
+                  <label>Active from <input name='mod_ai_daily_posts_active_from' value='{modval('ai_daily_posts','active_from')}' placeholder='YYYY-MM-DD or blank'></label>
+                  <label>Active until <input name='mod_ai_daily_posts_active_until' value='{modval('ai_daily_posts','active_until')}' placeholder='YYYY-MM-DD or blank'></label>
+                  <label>Include article link <input name='mod_ai_daily_posts_include_link' value='{modval('ai_daily_posts','include_link')}' placeholder='true/false'></label>
+                  <label>Reuse story if needed <input name='mod_ai_daily_posts_reuse_articles_if_needed' value='{modval('ai_daily_posts','reuse_articles_if_needed')}' placeholder='true/false'></label>
+                  <label>Max uses/story/day <input name='mod_ai_daily_posts_max_uses_per_article_per_day' value='{modval('ai_daily_posts','max_uses_per_article_per_day')}' placeholder='2'></label>
+                  <div></div>
+                  <div class='sectiontitle'>RSS AutoPost</div><div></div>
+                  <label>RSS enabled <input name='mod_rss_autopost_enabled' value='{modval('rss_autopost','enabled')}' placeholder='true/false'></label>
+                  <label>RSS dry run <input name='mod_rss_autopost_dry_run' value='{modval('rss_autopost','dry_run')}' placeholder='true/false'></label>
+                  <label>RSS check interval min <input name='mod_rss_autopost_check_interval_minutes' value='{modval('rss_autopost','check_interval_minutes')}' placeholder='5'></label>
+                  <label>RSS max posts/run <input name='mod_rss_autopost_max_posts_per_run' value='{modval('rss_autopost','max_posts_per_run')}' placeholder='3'></label>
+                  <label>RSS max characters <input name='mod_rss_autopost_max_chars' value='{modval('rss_autopost','max_chars')}' placeholder='500'></label>
+                  <label>RSS include image <input name='mod_rss_autopost_include_image' value='{modval('rss_autopost','include_image')}' placeholder='true/false'></label>
+                  <div class='sectiontitle'>Account profile</div><div></div>
                   <label>Persona <input name='persona' value='{esc(profile.get('persona',''))}' placeholder='e.g. analytical, calm, direct'></label>
                   <label>Comment style <input name='comment_style' value='{esc(profile.get('comment_style',''))}' placeholder='How this account should sound'></label>
                   <label>Preferred categories <input name='preferred_categories' value='{esc(', '.join(profile.get('preferred_categories') or []))}' placeholder='politics, economy'></label>
@@ -1041,10 +1167,10 @@ class Handler(BaseHTTPRequestHandler):
         ) or "<tr><td colspan='5'>No actions recorded yet.</td></tr>"
 
         return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
-        <title>Truth Scheduler v6.1 Coordinator</title>
+        <title>Truth Scheduler v6.2 Central Control</title>
         <style>
-        body{{font-family:Segoe UI,Arial,sans-serif;background:#f4f5f7;color:#1f2937;margin:0}} header{{background:#111827;color:white;padding:18px 24px}} main{{max-width:1500px;margin:auto;padding:20px}} .stats{{display:flex;gap:12px;flex-wrap:wrap}} .stat,.card{{background:white;border:1px solid #d1d5db;border-radius:10px;padding:14px;margin:12px 0}} .stat{{min-width:160px}} .cardhead{{display:flex;justify-content:space-between;align-items:center}} .badge{{font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px}} .badge.on{{background:#dcfce7;color:#166534}} .badge.off{{background:#fee2e2;color:#991b1b}} .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:14px}} .gridform{{display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:8px;margin-top:10px}} label{{display:flex;flex-direction:column;font-size:13px;gap:4px}} input,select,button{{padding:7px;border:1px solid #cbd5e1;border-radius:6px}} button{{cursor:pointer;background:#fff}} .primary{{background:#111827;color:white}} .inline{{display:inline;margin-left:8px}} .inline button{{padding:2px 6px}} table{{width:100%;border-collapse:collapse;background:white}} th,td{{border-bottom:1px solid #e5e7eb;padding:8px;text-align:left;font-size:13px}} h1,h2,h3{{margin:6px 0 10px}} small{{color:#6b7280}} code{{background:#eef2ff;padding:2px 5px;border-radius:4px}}
-        </style></head><body><header><h1>Truth Scheduler v6.1 — Network Coordinator</h1><div>Shared memory, assignments, AI Daily Posts history and account controls</div></header><main>
+        body{{font-family:Segoe UI,Arial,sans-serif;background:#f4f5f7;color:#1f2937;margin:0}} header{{background:#111827;color:white;padding:18px 24px}} main{{max-width:1500px;margin:auto;padding:20px}} .stats{{display:flex;gap:12px;flex-wrap:wrap}} .stat,.card{{background:white;border:1px solid #d1d5db;border-radius:10px;padding:14px;margin:12px 0}} .stat{{min-width:160px}} .cardhead{{display:flex;justify-content:space-between;align-items:center}} .badge{{font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px}} .badge.on{{background:#dcfce7;color:#166534}} .badge.off{{background:#fee2e2;color:#991b1b}} .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:14px}} .gridform{{display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:8px;margin-top:10px}} label{{display:flex;flex-direction:column;font-size:13px;gap:4px}} input,select,button{{padding:7px;border:1px solid #cbd5e1;border-radius:6px}} button{{cursor:pointer;background:#fff}} .primary{{background:#111827;color:white}} .inline{{display:inline;margin-left:8px}} .inline button{{padding:2px 6px}} table{{width:100%;border-collapse:collapse;background:white}} th,td{{border-bottom:1px solid #e5e7eb;padding:8px;text-align:left;font-size:13px}} h1,h2,h3{{margin:6px 0 10px}} small{{color:#6b7280}} code{{background:#eef2ff;padding:2px 5px;border-radius:4px}} .sectiontitle{{font-weight:700;margin-top:8px;padding-top:8px;border-top:1px solid #e5e7eb}}
+        </style></head><body><header><h1>Truth Scheduler v6.2 — Central Control</h1><div>Shared memory, per-client controls, assignments, AI Daily Posts and account status</div></header><main>
         <div class='stats'><div class='stat'><b>{len(accounts)}</b><br>registered accounts</div><div class='stat'><b>{story_count}</b><br>stories remembered</div><div class='stat'><b>{action_count}</b><br>actions remembered</div><div class='stat'><b>{ai_daily_today}</b><br>AI Daily Posts today</div><div class='stat'><b>{ai_daily_count}</b><br>AI Daily Posts total</div><div class='stat'><b>{len(assignments)}</b><br>planned actions</div></div>
         <section class='card'><h2>Global network policy</h2><form method='post' action='/admin/policy/update' class='gridform'>{policy_fields}<button class='primary'>Save global policy</button></form></section>
         <div class='grid'>{''.join(cards) or '<section class="card">No clients have connected yet.</section>'}</div>
@@ -1055,7 +1181,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Truth Scheduler v6.1 network coordinator")
+    parser = argparse.ArgumentParser(description="Truth Scheduler v6.2 central-control coordinator")
     parser.add_argument("--bind")
     parser.add_argument("--port", type=int)
     args = parser.parse_args()
@@ -1065,12 +1191,11 @@ def main() -> None:
     port = args.port or int(cfg.get("port") or 8787)
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.cfg = cfg  # type: ignore[attr-defined]
-    print("Truth Scheduler v6.1 Network Coordinator")
+    print("Truth Scheduler v6.2 Central Control Coordinator")
     print(f"Listening on http://{host}:{port}")
     print(f"Dashboard username: {cfg.get('admin_user')}")
-    print(f"Dashboard password: {cfg.get('admin_password')}")
-    print(f"Client API key: {cfg.get('api_key')}")
-    print("IMPORTANT: firewall the port to your five scheduler PCs / private network only.")
+    print("Dashboard password and client API key are stored in server_config.json and are not printed to logs.")
+    print("IMPORTANT: keep the coordinator behind HTTPS/private networking and do not expose port 8787 publicly.")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Client for the Truth Scheduler v6.0 Network Coordinator.
+"""Client for the Truth Scheduler v6.2 Network Coordinator.
 
 The coordinator is optional. When enabled it gives all scheduler PCs a shared
 memory for account settings, story assignments, cooldowns and action history.
@@ -17,7 +17,7 @@ import requests
 
 import license_client
 
-VERSION = "6.1"
+VERSION = "6.2"
 DEFAULT_TIMEOUT = 8
 
 # Only these settings may be remotely overridden by the coordinator. Secrets,
@@ -54,6 +54,21 @@ REMOTE_SETTING_KEYS = {
     "politics_breaking_min_score",
 }
 
+# v6.2 central-control settings. These are intentionally operational only: no
+# Truth access tokens, OpenAI keys, coordinator keys, or private license data.
+REMOTE_MODULE_KEYS = {
+    "ai_daily_posts": {
+        "enabled", "dry_run", "daily_start", "daily_end", "interval_minutes",
+        "active_from", "active_until", "max_chars", "include_link",
+        "reuse_articles_if_needed", "max_uses_per_article_per_day",
+    },
+    "rss_autopost": {
+        "enabled", "dry_run", "check_interval_minutes", "max_posts_per_run",
+        "skip_older_than_hours", "post_delay_min_seconds",
+        "post_delay_max_seconds", "include_image", "max_chars",
+    },
+}
+
 
 def settings_with_defaults(cfg: dict | None) -> dict:
     block = cfg.setdefault("network_coordinator", {}) if isinstance(cfg, dict) else {}
@@ -65,6 +80,7 @@ def settings_with_defaults(cfg: dict | None) -> dict:
     block.setdefault("server_url", "http://127.0.0.1:8787")
     block.setdefault("api_key", "")
     block.setdefault("role", "traffic")
+    block.setdefault("account_name", "")
     block.setdefault("pull_server_overrides", True)
     block.setdefault("fail_closed", True)
     block.setdefault("heartbeat_minutes", 2)
@@ -164,7 +180,15 @@ def heartbeat_due(cfg: dict, now: datetime | None = None) -> bool:
     return now - dt >= timedelta(minutes=max(1, int(s.get("heartbeat_minutes", 2) or 2)))
 
 
-def heartbeat(cfg: dict, account_name: str, observed_auto_settings: dict | None = None, *, queue_snapshot: list[dict] | None = None, force: bool = False) -> dict:
+def heartbeat(
+    cfg: dict,
+    account_name: str,
+    observed_auto_settings: dict | None = None,
+    *,
+    observed_modules: dict[str, dict] | None = None,
+    queue_snapshot: list[dict] | None = None,
+    force: bool = False,
+) -> dict:
     s = settings_with_defaults(cfg)
     if not s.get("enabled"):
         return {"ok": False, "disabled": True}
@@ -181,6 +205,9 @@ def heartbeat(cfg: dict, account_name: str, observed_auto_settings: dict | None 
         "license_id": claims.get("license_id"),
         "license_customer": claims.get("customer"),
         "observed_auto_settings": dict(observed_auto_settings or {}),
+        "observed_modules": {
+            str(k): dict(v) for k, v in (observed_modules or {}).items() if isinstance(v, dict)
+        },
         "queue_snapshot": list(queue_snapshot or [])[:200],
     }
     result = _request(cfg, "POST", "/api/v1/heartbeat", payload)
@@ -208,6 +235,73 @@ def apply_remote_overrides(auto_settings: dict, response: dict) -> dict[str, Any
         auto_settings[key] = value
         applied[key] = value
     return applied
+
+
+def resolve_account_name(cfg: dict) -> str:
+    """Return the client identity used by the coordinator.
+
+    v6.2 allows an explicit Network-tab identity, while keeping compatibility
+    with existing clients that used the Auto Retruth target account.
+    """
+    net = settings_with_defaults(cfg)
+    explicit = str(net.get("account_name") or "").strip()
+    if explicit:
+        return explicit
+    auto = cfg.get("auto_retruth") if isinstance(cfg, dict) else {}
+    if isinstance(auto, dict) and str(auto.get("target_account") or "").strip():
+        return str(auto.get("target_account")).strip()
+    daily = cfg.get("ai_daily_posts") if isinstance(cfg, dict) else {}
+    if isinstance(daily, dict) and str(daily.get("account") or "").strip():
+        return str(daily.get("account")).strip()
+    for row in (cfg.get("accounts") or []) if isinstance(cfg, dict) else []:
+        if isinstance(row, dict) and str(row.get("name") or "").strip():
+            return str(row.get("name")).strip()
+    return ""
+
+
+def apply_module_overrides(cfg: dict, response: dict) -> dict[str, dict[str, Any]]:
+    """Apply non-secret per-module overrides returned by the coordinator."""
+    payload = response.get("module_overrides") if isinstance(response, dict) else None
+    if not isinstance(payload, dict):
+        return {}
+    applied: dict[str, dict[str, Any]] = {}
+    for module, allowed in REMOTE_MODULE_KEYS.items():
+        values = payload.get(module)
+        if not isinstance(values, dict):
+            continue
+        block = cfg.setdefault(module, {})
+        if not isinstance(block, dict):
+            block = {}
+            cfg[module] = block
+        for key, value in values.items():
+            if key not in allowed:
+                continue
+            block[key] = value
+            applied.setdefault(module, {})[key] = value
+    return applied
+
+
+def worker_allowed(cfg: dict) -> bool:
+    """Whether the coordinator currently permits centrally managed automation."""
+    net = settings_with_defaults(cfg)
+    if not net.get("enabled"):
+        return True
+    if not bool(net.get("server_account_enabled", True)):
+        return False
+    if bool(net.get("fail_closed", True)):
+        if str(net.get("last_server_error") or "").strip():
+            return False
+        seen = net.get("last_server_seen")
+        if not seen:
+            return False
+        try:
+            seen_dt = datetime.fromisoformat(str(seen))
+            max_age = timedelta(minutes=max(3, int(net.get("heartbeat_minutes", 2) or 2) * 2 + 1))
+            if datetime.now() - seen_dt > max_age:
+                return False
+        except Exception:
+            return False
+    return True
 
 
 def register_story(cfg: dict, story: dict) -> dict:

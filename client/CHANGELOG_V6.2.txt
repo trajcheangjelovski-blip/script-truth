@@ -1,0 +1,61 @@
+Truth Scheduler v6.2 - Central Control
+======================================
+
+New central-control behavior
+----------------------------
+- Network heartbeat is now independent of Auto Retruth. A worker stays visible
+  and centrally manageable even when Auto Retruth is disabled.
+- The Network tab has an explicit "Coordinator account" identity.
+- The coordinator can centrally pause/resume a worker.
+- When a worker is paused, new scheduled actions are not fired. Cleanup
+  un-retruth actions remain allowed so a previously boosted post can still be
+  removed safely.
+- Fail-closed mode also pauses centrally managed work when the coordinator has
+  never been reached, reports an error, or the last successful contact is stale.
+
+Remote operational controls
+---------------------------
+The server can override non-secret settings for:
+
+Auto Retruth
+- enabled / dry run
+- scan interval and new-story limits
+- global queue gap
+- ranked queue size
+- repeat/remove timing
+- traffic rotation and cooldowns
+- boost caps
+- AI ranking switches and threshold
+
+AI Daily Posts
+- enabled / dry run
+- daily start / finish
+- interval
+- optional active-from / active-until dates
+- max characters
+- include-link behavior
+- story reuse and daily reuse cap
+
+RSS AutoPost
+- enabled / dry run
+- scan interval
+- max posts per run
+- article age and delay settings
+- include image
+- max characters
+
+Security
+--------
+- Truth access tokens, OpenAI keys, coordinator API keys, private license data,
+  and account credentials are NOT remotely overridden.
+- Client-side whitelists reject unknown remote setting keys.
+- Coordinator startup no longer prints the dashboard password or client API key
+  into service logs.
+
+Compatibility
+-------------
+- Existing v6.1 config.json, schedule.json, license.lic and history files remain
+  compatible.
+- Existing coordinator.db and server_config.json are migrated in place.
+- Existing licenses remain valid; the licensing format and signing keys do not
+  change.
