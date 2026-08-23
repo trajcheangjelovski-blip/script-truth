@@ -33,4 +33,5 @@ venv/
 Thumbs.db
 desktop.ini
 
-!license_public_key.pem
+!license_public_key.pemclient/.truth_scheduler.instance.lock
+.truth_scheduler.instance.lock
