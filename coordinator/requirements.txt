@@ -1,1 +1,5 @@
 cryptography>=42.0
+
+requests>=2.31,<3
+jsonschema>=4.23,<5
+portalocker>=3.0,<5

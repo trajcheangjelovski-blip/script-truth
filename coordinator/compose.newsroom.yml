@@ -1,0 +1,40 @@
+services:
+  coordinator:
+    build: .
+    restart: unless-stopped
+    env_file: .env.newsroom
+    ports:
+      - "${PRIVATE_BIND_IP:-127.0.0.1}:8787:8787"
+    volumes:
+      - ./data:/data
+    networks: [newsroom]
+    mem_limit: 384m
+    cpus: 0.5
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: &logging
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  local-ai:
+    build: .
+    command: [python, local_ai.py]
+    restart: unless-stopped
+    env_file: .env.newsroom
+    environment:
+      LOCAL_AI_BIND: 0.0.0.0
+      LOCAL_AI_DB: /data/local_ai.db
+    ports:
+      - "${PRIVATE_BIND_IP:-127.0.0.1}:8091:8091"
+    volumes:
+      - ./ai-data:/data
+    networks: [newsroom]
+    mem_limit: 384m
+    cpus: 0.5
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    stop_grace_period: 30s
+    logging: *logging
+networks:
+  newsroom:
+    external: true
+    name: newsroom

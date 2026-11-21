@@ -33,5 +33,17 @@ venv/
 Thumbs.db
 desktop.ini
 
-!license_public_key.pemclient/.truth_scheduler.instance.lock
+!license_public_key.pem
+client/.truth_scheduler.instance.lock
 .truth_scheduler.instance.lock
+
+*.db-wal
+*.db-shm
+*.db.lock
+social_review.json
+
+!.env.*.example
+coordinator/data/
+coordinator/ai-data/
+benchmark-results*/
+.pytest_cache/

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -13,6 +13,12 @@ import auto_retruth
 
 class AIPriorityTests(unittest.TestCase):
     def setUp(self):
+        # These schedules are expressed in UTC; isolate them from the test host's timezone.
+        clock = patch.object(auto_retruth, "_local_naive", side_effect=lambda value=None:
+            (value or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(tzinfo=None)
+            if (value is None or value.tzinfo is not None) else value)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.usage_file = Path(self.tmp.name) / "usage.json"
         self.usage_patch = patch.object(ai_priority, "USAGE_FILE", self.usage_file)
@@ -163,7 +169,7 @@ class AIPriorityTests(unittest.TestCase):
             })}]}],
             "usage": {"input_tokens": 210, "output_tokens": 38, "total_tokens": 248},
         }
-        cfg = {"ai": {"api_key": "test-key", "api_url": "https://api.openai.test/v1/responses"}}
+        cfg = {"ai": {"provider": "openai", "api_key": "test-key", "api_url": "https://api.openai.test/v1/responses"}}
         with patch.object(ai_priority.requests, "post", return_value=response) as post:
             out = ai_priority.score_story(
                 cfg,
@@ -183,7 +189,7 @@ class AIPriorityTests(unittest.TestCase):
         self.assertEqual(usage["total_calls"], 1)
 
     def test_api_failure_falls_back_to_local_rules(self):
-        cfg = {"ai": {"api_key": "test-key", "api_url": "https://api.openai.test/v1/responses"}}
+        cfg = {"ai": {"provider": "openai", "api_key": "test-key", "api_url": "https://api.openai.test/v1/responses"}}
         with patch.object(ai_priority.requests, "post", side_effect=RuntimeError("offline")):
             out = ai_priority.score_story(
                 cfg,
@@ -287,7 +293,7 @@ class AIPriorityTests(unittest.TestCase):
                 "base_url": "https://truthsocial.com",
                 "access_token": "token",
             }],
-            "ai": {"api_key": "test-key"},
+            "ai": {"provider": "openai", "api_key": "test-key"},
         }
         settings = dict(self.settings)
         settings.update({
