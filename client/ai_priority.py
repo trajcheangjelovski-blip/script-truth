@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+import ai_provider
 
 BASE_DIR = Path(__file__).resolve().parent
 USAGE_FILE = BASE_DIR / "ai_priority_usage.json"
@@ -392,10 +393,10 @@ def score_story(cfg: dict, settings: dict, *, title: str, preview: str, categori
 
     ai_cfg = cfg.get("ai") or {}
     api_key = str(ai_cfg.get("api_key") or "").strip()
-    if not api_key:
+    if ai_provider.provider(ai_cfg) == "ollama" or not api_key:
         out = _apply_hard_rules(heuristic, settings, heuristic)
-        out["source"] = "heuristic_no_api_key"
-        out["error"] = "OpenAI API key is missing; used local priority rules."
+        out["source"] = "heuristic_local"
+        out["error"] = "Used deterministic priority rules; no model call needed."
         return out
 
     model = str(settings.get("ai_priority_model") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
@@ -441,14 +442,7 @@ def score_story(cfg: dict, settings: dict, *, title: str, preview: str, categori
         if model.lower().startswith(("gpt-5", "o1", "o3", "o4")):
             payload["reasoning"] = {"effort": "minimal"}
 
-        response = requests.post(
-            api_url,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "User-Agent": USER_AGENT,
-            },
-            json=payload,
+        response = ai_provider.responses(ai_cfg, payload,
             timeout=30,
         )
         response.raise_for_status()

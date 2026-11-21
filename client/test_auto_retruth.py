@@ -24,6 +24,12 @@ def source_status(status_id: str, created_at: str, content: str = "https://thetr
 
 class AutoRetruthTests(unittest.TestCase):
     def setUp(self):
+        # These schedules are expressed in UTC; isolate them from the test host's timezone.
+        clock = patch.object(auto_retruth, "_local_naive", side_effect=lambda value=None:
+            (value or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(tzinfo=None)
+            if (value is None or value.tzinfo is not None) else value)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.hist = Path(self.tmp.name) / "auto_retruth_history.json"
         self.patch_hist = patch.object(auto_retruth, "HISTORY_FILE", self.hist)

@@ -1,0 +1,18 @@
+# Tailscale IP and bearer token must be set in this process environment.
+# No public listener; do not forward router ports 11434 or 11435.
+http://{$WINDOWS_TAILSCALE_IP}:11435 {
+    bind {$WINDOWS_TAILSCALE_IP}
+    @authorized {
+        header Authorization "Bearer {$OLLAMA_TOKEN}"
+        path /api/chat /api/ps
+    }
+    handle @authorized {
+        request_body {
+            max_size 1MB
+        }
+        reverse_proxy 127.0.0.1:11434
+    }
+    handle {
+        respond "Unauthorized" 401
+    }
+}

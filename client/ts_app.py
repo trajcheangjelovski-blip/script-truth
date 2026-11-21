@@ -432,6 +432,10 @@ class App(tk.Tk):
     def _reload_ai_fields_from_cfg(self):
         """Push the current self.cfg AI settings back into the AI-tab widgets."""
         ai = self.cfg.get("ai") or {}
+        self.ai_provider_var.set(ai.get("provider", "ollama"))
+        self.ai_gateway_url_var.set(ai.get("gateway_url", "http://127.0.0.1:8091"))
+        self.ai_gateway_token_var.set(ai.get("gateway_token", ""))
+        self.ai_local_model_var.set(ai.get("local_model", "qwen3.5:9b"))
         self.ai_key_var.set(ai.get("api_key", ""))
         self.ai_model_var.set(ai.get("model", "gpt-5.6-luna"))
         self.ai_feed_path_var.set(ai.get("feed_path", "/api/v1/timelines/home"))
@@ -1602,7 +1606,7 @@ class App(tk.Tk):
         ai_buttons = ttk.Frame(settings)
         ai_buttons.grid(row=5, column=1, columnspan=3, sticky="w", padx=6, pady=6)
         ttk.Button(ai_buttons, text="Save AI settings", command=self.on_save_ai).pack(side="left")
-        ttk.Button(ai_buttons, text="Test OpenAI connection", command=self.on_test_ai).pack(
+        ttk.Button(ai_buttons, text="Test selected AI provider", command=self.on_test_ai).pack(
             side="left", padx=8
         )
         ttk.Button(
@@ -1615,6 +1619,20 @@ class App(tk.Tk):
             text="The API key is saved locally in config.json. Start with Dry run enabled.",
             foreground="#555",
         ).grid(row=6, column=0, columnspan=4, sticky="w", padx=6, pady=(0, 6))
+        provider_frame = ttk.LabelFrame(f, text="Local AI provider")
+        provider_frame.pack(fill="x", padx=8, pady=4)
+        self.ai_provider_var = tk.StringVar(value=ai.get("provider", "ollama"))
+        self.ai_gateway_url_var = tk.StringVar(value=ai.get("gateway_url", "http://127.0.0.1:8091"))
+        self.ai_gateway_token_var = tk.StringVar(value=ai.get("gateway_token", ""))
+        self.ai_local_model_var = tk.StringVar(value=ai.get("local_model", "qwen3.5:9b"))
+        ttk.Label(provider_frame, text="Provider").grid(row=0,column=0)
+        ttk.Combobox(provider_frame, textvariable=self.ai_provider_var, values=("ollama","openai"), state="readonly").grid(row=0,column=1)
+        for row, label, variable in [(1,"Gateway URL",self.ai_gateway_url_var),(2,"Gateway token",self.ai_gateway_token_var),(3,"Local model",self.ai_local_model_var)]:
+            ttk.Label(provider_frame,text=label).grid(row=row,column=0,padx=6,pady=4)
+            ttk.Entry(provider_frame,textvariable=variable,width=65,show="*" if row==2 else "").grid(row=row,column=1,padx=6,pady=4)
+        import review_queue
+        ttk.Button(provider_frame,text="Review local social drafts",command=lambda: review_queue.show_window(f)).grid(row=4,column=0,pady=8)
+        ttk.Button(provider_frame,text="Draft reply from pasted content",command=lambda: review_queue.manual_comment_window(f,self.cfg)).grid(row=4,column=1,pady=8)
         settings.columnconfigure(3, weight=1)
 
         task = ttk.LabelFrame(f, text="Schedule AI comments on verified-account posts only")
@@ -3198,6 +3216,11 @@ class App(tk.Tk):
     def _fields_to_ai(self) -> dict:
         blocked = [x.strip() for x in self.ai_blocked_var.get().split(",") if x.strip()]
         return {
+            **(self.cfg.get("ai") or {}),
+            "provider": self.ai_provider_var.get(),
+            "gateway_url": self.ai_gateway_url_var.get().strip(),
+            "gateway_token": self.ai_gateway_token_var.get().strip(),
+            "local_model": self.ai_local_model_var.get().strip(),
             "api_key": self.ai_key_var.get().strip(),
             "api_url": self.ai_api_url_var.get().strip() or "https://api.openai.com/v1/responses",
             "model": self.ai_model_var.get().strip() or "gpt-5.6-luna",
@@ -3208,7 +3231,7 @@ class App(tk.Tk):
 
     def on_save_ai(self, show_message=True):
         ai = self._fields_to_ai()
-        if not ai["api_key"]:
+        if ai.get("provider") == "openai" and not ai["api_key"]:
             messagebox.showerror("Missing API key", "Enter your OpenAI API key.")
             return False
         if not ai["instructions"]:
@@ -3235,7 +3258,7 @@ class App(tk.Tk):
 
     def on_test_ai(self):
         ai = self._fields_to_ai()
-        if not ai["api_key"]:
+        if ai.get("provider") == "openai" and not ai["api_key"]:
             messagebox.showerror("Missing API key", "Enter your OpenAI API key first.")
             return
 
@@ -4266,7 +4289,8 @@ class App(tk.Tk):
     def _update_status_line(self):
         n_acct = len([a for a in self.cfg.get("accounts", []) if a.get("access_token")])
         pending = sum(1 for i in self.queue if i.get("status") == "pending")
-        ai_ready = "ready" if (self.cfg.get("ai") or {}).get("api_key") else "not configured"
+        ai_cfg = self.cfg.get("ai") or {}
+        ai_ready = "configured" if ai_cfg.get("gateway_token" if ai_cfg.get("provider", "ollama") == "ollama" else "api_key") else "not configured"
         license_text = license_client.license_summary(getattr(self, "license_status", None))
         net = coordinator_client.settings_with_defaults(self.cfg)
         if net.get("enabled"):

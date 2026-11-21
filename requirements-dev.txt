@@ -1,0 +1,4 @@
+-r client/requirements.txt
+-r coordinator/requirements.txt
+pytest>=8,<10
+psutil>=6,<8

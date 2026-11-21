@@ -21,6 +21,7 @@ import json
 import os
 import secrets
 import sqlite3
+import newsroom
 import threading
 import time
 import uuid
@@ -34,7 +35,8 @@ from urllib.parse import parse_qs, urlparse
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.environ.get("COORDINATOR_DATA_DIR", str(Path(__file__).resolve().parent)))
+BASE_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_PATH = BASE_DIR / "server_config.json"
 DB_PATH = BASE_DIR / "coordinator.db"
 PUBLIC_KEY_PATH = BASE_DIR / "license_public_key.pem"
@@ -126,8 +128,16 @@ def save_config(cfg: dict) -> None:
         CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
 
+class ClosingConnection(sqlite3.Connection):
+    def __exit__(self, *args):
+        try:
+            return super().__exit__(*args)
+        finally:
+            self.close()
+
+
 def db() -> sqlite3.Connection:
-    con = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
+    con = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False, factory=ClosingConnection)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA foreign_keys=ON")
@@ -135,6 +145,8 @@ def db() -> sqlite3.Connection:
 
 
 def init_db() -> None:
+    with db() as con:
+        newsroom.init(con)
     with DB_LOCK, db() as con:
         con.executescript(
             """
@@ -558,6 +570,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if newsroom.handle(self, path, db):
+            return
         if path == "/api/v1/health":
             self.send_json({"ok": True, "version": SERVER_VERSION, "time": iso()})
             return
@@ -570,6 +584,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if newsroom.handle(self, path, db):
+            return
         if path.startswith("/admin/"):
             if not self.admin_auth():
                 return
@@ -1172,7 +1188,7 @@ class Handler(BaseHTTPRequestHandler):
         body{{font-family:Segoe UI,Arial,sans-serif;background:#f4f5f7;color:#1f2937;margin:0}} header{{background:#111827;color:white;padding:18px 24px}} main{{max-width:1500px;margin:auto;padding:20px}} .stats{{display:flex;gap:12px;flex-wrap:wrap}} .stat,.card{{background:white;border:1px solid #d1d5db;border-radius:10px;padding:14px;margin:12px 0}} .stat{{min-width:160px}} .cardhead{{display:flex;justify-content:space-between;align-items:center}} .badge{{font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px}} .badge.on{{background:#dcfce7;color:#166534}} .badge.off{{background:#fee2e2;color:#991b1b}} .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:14px}} .gridform{{display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:8px;margin-top:10px}} label{{display:flex;flex-direction:column;font-size:13px;gap:4px}} input,select,button{{padding:7px;border:1px solid #cbd5e1;border-radius:6px}} button{{cursor:pointer;background:#fff}} .primary{{background:#111827;color:white}} .inline{{display:inline;margin-left:8px}} .inline button{{padding:2px 6px}} table{{width:100%;border-collapse:collapse;background:white}} th,td{{border-bottom:1px solid #e5e7eb;padding:8px;text-align:left;font-size:13px}} h1,h2,h3{{margin:6px 0 10px}} small{{color:#6b7280}} code{{background:#eef2ff;padding:2px 5px;border-radius:4px}} .sectiontitle{{font-weight:700;margin-top:8px;padding-top:8px;border-top:1px solid #e5e7eb}}
         </style></head><body><header><h1>Truth Scheduler v6.2 — Central Control</h1><div>Shared memory, per-client controls, assignments, AI Daily Posts and account status</div></header><main>
         <div class='stats'><div class='stat'><b>{len(accounts)}</b><br>registered accounts</div><div class='stat'><b>{story_count}</b><br>stories remembered</div><div class='stat'><b>{action_count}</b><br>actions remembered</div><div class='stat'><b>{ai_daily_today}</b><br>AI Daily Posts today</div><div class='stat'><b>{ai_daily_count}</b><br>AI Daily Posts total</div><div class='stat'><b>{len(assignments)}</b><br>planned actions</div></div>
-        <section class='card'><h2>Global network policy</h2><form method='post' action='/admin/policy/update' class='gridform'>{policy_fields}<button class='primary'>Save global policy</button></form></section>
+        <section class='card'><h2><a href='/newsroom'>Newsroom review queue</a></h2><p>Review article tasks by destination profile and record manual publication.</p></section><section class='card'><h2>Global network policy</h2><form method='post' action='/admin/policy/update' class='gridform'>{policy_fields}<button class='primary'>Save global policy</button></form></section>
         <div class='grid'>{''.join(cards) or '<section class="card">No clients have connected yet.</section>'}</div>
         <section class='card'><h2>Network plan</h2><table><tr><th>Planned time</th><th>Account</th><th>Score</th><th>Story</th><th>State</th></tr>{planned_rows}</table></section>
         <section class='card'><h2>Recent network activity</h2><table><tr><th>Time</th><th>Account</th><th>Action</th><th>Story</th><th>Result</th></tr>{action_rows}</table></section>

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import requests
 
+import ai_provider
 import ai_commenter
 import engager_followup
 
@@ -73,6 +74,10 @@ def _normalize_config(cfg: dict) -> dict:
     if not isinstance(ai, dict):
         ai = {}
         cfg["ai"] = ai
+    ai.setdefault("provider", "ollama")
+    ai.setdefault("gateway_url", "http://127.0.0.1:8091")
+    ai.setdefault("gateway_token", "")
+    ai.setdefault("local_model", "qwen3.5:9b")
     ai.setdefault("api_key", "")
     ai.setdefault("api_url", "https://api.openai.com/v1/responses")
     ai.setdefault("model", "gpt-5.6-luna")
@@ -325,8 +330,13 @@ def _redact_config(cfg: dict) -> dict:
         if isinstance(acct, dict) and acct.get("access_token"):
             acct["access_token"] = _SECRET_PLACEHOLDER
     ai = clean.get("ai")
-    if isinstance(ai, dict) and ai.get("api_key"):
-        ai["api_key"] = _SECRET_PLACEHOLDER
+    if isinstance(ai, dict):
+        for field in ("api_key", "gateway_token"):
+            if ai.get(field): ai[field] = _SECRET_PLACEHOLDER
+    for section in ("coordinator", "network"):
+        if isinstance(clean.get(section), dict):
+            for field in ("api_key", "token"):
+                if clean[section].get(field): clean[section][field] = _SECRET_PLACEHOLDER
     return clean
 
 
@@ -915,6 +925,7 @@ def verify_token(cfg: dict) -> dict:
 
 
 def upload_media(cfg: dict, path: str) -> str:
+    ai_provider.require_authorization(cfg, "publish")
     """Upload one image/video, return its media id (waits for processing)."""
     p = Path(path)
     if not p.exists():
@@ -937,6 +948,7 @@ def upload_media(cfg: dict, path: str) -> str:
 
 
 def publish_post(cfg: dict, text: str, image_paths=None) -> dict:
+    ai_provider.require_authorization(cfg, "publish")
     payload = {"status": text}
     media_ids = [upload_media(cfg, p) for p in (image_paths or [])]
     if media_ids:
@@ -948,6 +960,7 @@ def publish_post(cfg: dict, text: str, image_paths=None) -> dict:
 
 
 def publish_retruth(cfg: dict, status_id: str) -> dict:
+    ai_provider.require_authorization(cfg, "retruth")
     r = requests.post(f"{_base(cfg)}/api/v1/statuses/{status_id}/reblog",
                       headers=api_headers(cfg), timeout=30)
     r.raise_for_status()
@@ -955,6 +968,7 @@ def publish_retruth(cfg: dict, status_id: str) -> dict:
 
 
 def publish_unretruth(cfg: dict, status_id: str) -> dict:
+    ai_provider.require_authorization(cfg, "retruth")
     """Undo a retruth (remove your boost of a post)."""
     r = requests.post(f"{_base(cfg)}/api/v1/statuses/{status_id}/unreblog",
                       headers=api_headers(cfg), timeout=30)
@@ -1273,7 +1287,7 @@ def _fire_ai_auto_comment(full_cfg: dict, account: dict, item: dict, now: dateti
         if result.get("eligible_verified_posts") is not None:
             item["last_eligible_verified_posts"] = result.get("eligible_verified_posts")
 
-        if action in ("commented", "dry_run"):
+        if action in ("commented", "dry_run", "review_required"):
             successful += 1
             item["count_done"] = item.get("count_done", 0) + 1
             item["last_action"] = action
